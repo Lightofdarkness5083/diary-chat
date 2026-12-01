@@ -1034,8 +1034,7 @@ async function enterDiary() {
   // 읽어 오는 사이에 묵상을 시작했거나 다른 쪽을 열었으면 그 화면을 빼앗지 않는다
   if (currentView === from || currentView === 'home' || currentView === 'login') {
     if (!store.read('guided', false)) show('guide');
-    else if (firstTimer()) openEntry();                      // 아직 한 번도 묵상하지 않았으면 본문 고르기부터
-    else show('home');
+    else show('home');                                        // 처음 온 사람도 달력에서: 오늘의 말씀이 첫 연습 본문이다
   }
 }
 
@@ -1930,10 +1929,25 @@ async function lookAheadToday() {
 }
 
 /* "이어서 묵상": 하던 책의 다음 절부터 한 단락을 골라 바로 묵상을 시작한다 */
-const FIRST_PASSAGE = '시편 23:1-6';     // 처음 묵상하는 사람의 첫 말씀. 누구에게나 좋은 말씀으로 시작한다
+/* 길잡이: 처음 온 사람은 안내의 시편 23편 예시를 본 뒤, 연습 두 편을 하루에 한 편씩 차례로 묵상하고
+   그다음 날부터 로마서 1:8-17로 이어 간다. 기록이 이 차례 그대로일 때만 길잡이 길이다 (이미 쓰던 사람은 해당 없음) */
+const PRACTICE = ['마태복음 22:34-40', '골로새서 3:18-4:1'];
+const AFTER_PRACTICE = '로마서 1:8-17';
+function practiceStep() {          // 연습을 몇 편 마쳤는가 (0, 1, 2). 길잡이 길이 아니면 -1
+  if (records.length > PRACTICE.length) return -1;
+  const flat = t => String(t || '').replace(/\s+/g, '');
+  const mine = [...records].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return mine.every((r, i) => flat(r.passage) === flat(PRACTICE[i])) ? mine.length : -1;
+}
+function practicing() { const n = practiceStep(); return n >= 0 && n < PRACTICE.length; }   // 아직 연습 중 (다른 본문 고르기 없음)
+function guidedNext() {            // 길잡이 길의 다음 본문. 길잡이 길이 아니면 null
+  const n = practiceStep();
+  return n < 0 ? null : n < PRACTICE.length ? PRACTICE[n] : AFTER_PRACTICE;
+}
 function firstTimer() { return !records.length && !draft && !planned && (!account || remoteSynced); }   // 일기장을 못 읽었으면 처음 온 사람으로 치지 않는다
 async function continueNext() {
-  if (!records.length) { await beginMeditation(FIRST_PASSAGE, 'continue'); return; }
+  const guided = guidedNext();
+  if (guided) { await beginMeditation(guided, 'continue'); return; }
   if (!resumePoint()) { openEntry('묵상할 본문을 적거나 아래에서 고르세요.'); return; }
   if (!rememberedNext()) homeStatus.textContent = '다음 단락을 찾고 있습니다…';
   const next = await findNext();
@@ -1991,7 +2005,7 @@ function passageForm() {
   input.id = 'ref'; input.autocomplete = 'off';
   input.setAttribute('aria-label', '묵상할 본문');
   // 처음 묵상하는 사람: 칸에 엷게 시편 23:1-6을 보이고, 비운 채 [묵상하기]를 누르면 그 말씀으로 시작한다
-  const suggested = firstTimer() ? FIRST_PASSAGE : '';
+  const suggested = firstTimer() ? PRACTICE[0] : '';
   if (suggested) input.placeholder = suggested;
   else input.required = true;
   const button = el('button', '', '묵상하기'); button.type = 'submit';
@@ -2216,6 +2230,7 @@ function renderHome(notice, finishedBook) {
   else if (draft) homeStatus.textContent = `오늘을 누르면 ${draft.ref} 묵상을 이어서 합니다.`;
   else if (planned) homeStatus.textContent = `오늘을 누르면 ${planned.ref} 묵상을 시작합니다.`;
   else if (today.length) homeStatus.textContent = '오늘 묵상을 마쳤습니다.';
+  else if (guidedNext()) showTodayWord(guidedNext());            // 길잡이 길: 연습 두 편, 그다음 로마서 1:8-17
   else if (resumePoint()) {
     const point = resumePoint();
     const next = rememberedNext();
@@ -2225,7 +2240,6 @@ function renderHome(notice, finishedBook) {
       lookAheadToday();
     }
   }
-  else if (!records.length) showTodayWord(FIRST_PASSAGE);       // 처음 묵상하는 사람
   else homeStatus.textContent = '오늘을 눌러 묵상을 시작하세요.';
 
   homeLinks.replaceChildren();
@@ -2234,7 +2248,7 @@ function renderHome(notice, finishedBook) {
     const close = el('button', '', '책 덮기'); close.type = 'button';
     close.onclick = () => { renderHome(); show('home'); closeBook(''); };
     homeAction.append(close);
-  } else if (resumePoint() || draft || planned || !records.length) {    // 들어갈 때: 본문을 정한다 (처음 온 사람도). 할 일은 메뉴와 떨어진 단추로
+  } else if (!practicing() && (resumePoint() || draft || planned || !records.length)) {   // 연습 중에는 다른 본문을 고르지 않는다    // 들어갈 때: 본문을 정한다 (처음 온 사람도). 할 일은 메뉴와 떨어진 단추로
     const other = el('button', 'quiet', '다른 본문으로 묵상하기'); other.type = 'button';
     other.onclick = () => {
       if (draft && !window.confirm(`하던 ${draft.ref} 묵상을 지우고 다른 본문으로 시작할까요?`)) return;
@@ -2251,6 +2265,11 @@ function renderHome(notice, finishedBook) {
 
   homeExtra.replaceChildren();
   if (finishedBook) homeExtra.append(el('p', 'home-status', `${finishedBook} 묵상을 끝까지 마쳤습니다.`));
+  if (practiceStep() === PRACTICE.length) {          // 연습 두 편을 마쳤다: 마침 한마디. 로마서 1:8-17을 시작하면 사라진다
+    const done = el('p', 'home-status');
+    done.append('길잡이 묵상을 모두 마치셨습니다. 다음 묵상으로 ', el('strong', '', AFTER_PRACTICE), '을 권합니다.');
+    homeExtra.append(done);
+  }
   if (account && unsaved().length) homeExtra.append(moveBox());
   // 로그아웃은 책을 덮은 뒤 뒷면 아래에서 묻는다
 }
@@ -3043,7 +3062,8 @@ const cover = document.getElementById('cover');
 async function leaveGuide() {
   if (appConfig.login && !account) { await signIn('guide-notice'); return; }
   store.write('guided', true); renderHome();
-  if (firstTimer()) openEntry(); else show('home');          // 처음 온 사람은 안내를 지나 바로 본문 고르기로
+  show('home');
+  if (firstTimer()) await startToday();                       // 처음 온 사람은 안내(시편 예시)를 보고 바로 첫 연습 묵상으로
 }
 document.getElementById('guide-done').onclick = leaveGuide;
 { // 안내 영상: 큰 단추나 영상을 누르면 소리와 함께 시작하고, 다시 누르면 멈춘다. 끝나면 처음부터 다시 볼 수 있다
