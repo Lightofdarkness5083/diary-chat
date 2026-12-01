@@ -18,7 +18,9 @@ class ParagraphError(Exception):
 
 
 def _ref(book, c1, v1, c2, v2):
-    return f"{book} {c1}:{v1}-{v2}" if c1 == c2 else f"{book} {c1}:{v1}-{c2}:{v2}"
+    if c1 == c2:
+        return f"{book} {c1}:{v1}" if v1 == v2 else f"{book} {c1}:{v1}-{v2}"   # 한 절 단락은 "7:13"
+    return f"{book} {c1}:{v1}-{c2}:{v2}"
 
 
 def load(bible, path=FILE):
