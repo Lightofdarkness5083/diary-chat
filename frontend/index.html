@@ -2962,10 +2962,21 @@ function showPast(key) {
 }
 
 /* 저장: 기록에 날짜와 시각을 붙여 보관한다. 다음에 이어 갈 자리는 이 기록에서 계산한다(resumePoint) */
+/* 묵상한 날: 시작한 날에 마쳤으면 그날.
+   다음 날 새벽 4시 전에 마쳤으면 시작한 날 (밤 11시 50분에 시작해 자정을 넘겨 마친 늦은 밤 묵상).
+   그보다 늦게 마쳤으면 마친 날 (예: 6일에 열었다가 8일 오후에 마친 묵상은 8일의 기록) */
+const LATE_NIGHT_UNTIL = 4;
+function meditationDay(started, now) {
+  const today = dateKey(now);
+  if (!started || started === today) return today;
+  const [y, m, d] = started.split('-').map(Number);
+  const nextDay = dateKey(new Date(y, m - 1, d + 1));
+  return today === nextDay && now.getHours() < LATE_NIGHT_UNTIL ? started : today;
+}
+
 async function keepRecord(record) {
   const now = new Date();
-  // 묵상한 날 = 시작한 날. 밤 11시 50분에 시작해 자정을 넘겨 마쳐도 시작한 날의 기록이다 (시각은 실제로 마친 때)
-  const day = (draft && draft.date) || dateKey(now);
+  const day = meditationDay(draft && draft.date, now);       // 시각은 실제로 마친 때
   const mine = { id: newId(), date: day, meditation_time: `${pad(now.getHours())}:${pad(now.getMinutes())}`, ...record };
   records.push(mine);
   const kept = store.only('records', records);         // 먼저 이 기기에 적어 둔다. 올리다 실패해도 잃지 않는다
@@ -3127,7 +3138,7 @@ mainBox.classList.remove('turning');
 
 /* 다른 앱에 다녀오거나 휴대폰을 다시 켰을 때: 달력을 보고 있으면 서버와 다시 맞춘다 (다른 기기에서 묵상했을 수 있다) */
 /* 자정이 지났는지 살핀다. 앱을 열어 둔 채 날이 바뀌어도 달력의 '오늘'이 새 날로 옮겨 가게.
-   자정을 넘겨 마친 묵상은 시작한 날의 기록이다(keepRecord). 그래서 새 날에는 새 묵상을 할 수 있다 */
+   자정을 넘겨 새벽 4시 전에 마친 묵상은 시작한 날의 기록이다(meditationDay). 그래서 새 날에는 새 묵상을 할 수 있다 */
 function refreshToday() {
   const now = new Date(), key = dateKey(now);
   if (key === todayKey) return false;
