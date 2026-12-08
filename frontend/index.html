@@ -527,6 +527,9 @@
   /* 2. 펼친 본문: 남는 높이를 모두 갖고 이 구역 안에서만 스크롤. 대화가 길어도 네 줄쯤(5.5rem)은 남긴다. 그만큼 대화 구역이 줄고 그 안에서 민다.
         글씨를 작게, 번호 칸과 여백을 좁혀 한 줄에 글자가 더 들어가게 한다 */
   #passage-panel { flex: 1 1 0; min-height: 5.5rem; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0.25rem; }
+  /* Mac Safari: 본문 구역을 스크롤할 때 첫 줄의 잔상이 대화 구역 위에 남아 떠 있었다 (Chrome에서는 없음).
+     이 구역의 그림을 구역 안으로만 한정하고 따로 그리게 한다 */
+  #passage-panel, #thread { contain: paint; }
   html.keyboard-up #passage-panel { min-height: 0; }   /* 자판이 올라와 좁을 때는 질문과 글 칸이 먼저다. 본문은 남는 자리만 */
   html.keyboard-up #passage-toggle .ref { display: none; }   /* 본문 머리줄이 두 줄이 되지 않게 책 이름을 뺀다 */
   #passage-panel .passage { margin: 0; padding: 0.3rem 0.5rem 0.1rem; font-size: 0.8125rem; }
