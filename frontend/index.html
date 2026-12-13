@@ -1884,18 +1884,33 @@ function rememberedNext() {
   const kept = store.read('nextPassage', null);
   return kept && kept.key === nextKey() ? kept.next : null;
 }
-async function findNext() {
+/* 다음 단락 찾기. 달력을 그릴 때(오늘의 말씀)와 오늘을 누를 때 함께 찾을 수 있으므로,
+   같은 자리를 찾는 중이면 그 약속을 나눠 쓴다. 끝 절 제안(Haiku)을 두 번 부르지 않게 */
+let findingNext = null;       // { key, promise }
+function findNext() {
   const remembered = rememberedNext();
-  if (remembered) return remembered;
+  if (remembered) return Promise.resolve(remembered);
   const key = nextKey();
+  if (findingNext && findingNext.key === key) return findingNext.promise;
+  const promise = askNext(key).finally(() => { if (findingNext && findingNext.promise === promise) findingNext = null; });
+  findingNext = { key, promise };
+  return promise;
+}
+/* 끝 절 제안: 실패하면 잠시 뒤 한 번 더 묻는다. 그래도 안 되면 '모름'으로 돌려준다 */
+async function suggestEnd(where) {
+  for (let tries = 0; ; tries++) {
+    try { return await getJSON(`/api/meditation/suggest?${where}`); }
+    catch (e) { if (tries >= 1) return { end: null }; await pause(3000); }
+  }
+}
+async function askNext(key) {
   const point = resumePoint();
   const where = `book=${encodeURIComponent(point.book)}&chapter=${point.chapter}&verse=${point.verse}`;
   const data = await getJSON(`/api/meditation/following?${where}`);
   let next;
   if (data.finished) next = { finished: true, book: data.book };
   else {
-    let hint = { end: null };
-    try { hint = await getJSON(`/api/meditation/suggest?${where}`); } catch (e) {}
+    const hint = await suggestEnd(where);
     const first = data.verses[0];
     const last = data.verses.find(v => v.chapter === hint.chapter && v.end === hint.end);
     if (!last) next = { from: `${data.book} ${first.chapter}:${first.start}` };
@@ -1917,6 +1932,10 @@ function showTodayWord(ref) {
 /* 달력을 열 때 다음 단락을 찾아 두었다가, 그사이 상태가 그대로면 안내 줄을 오늘의 말씀으로 바꾼다 */
 let lookingNext = '';
 async function lookAheadToday() {
+  await configReady;
+  // 앱을 막 열어 일기장을 아직 서버와 맞추지 못했으면 찾지 않는다. 그때는 누구인지 몰라 서버가 끝 절 제안을 거절한다.
+  // 일기장을 맞추고 나면 달력을 다시 그리면서 여기로 다시 온다
+  if (appConfig.login && (!account || !remoteSynced)) return;
   const key = nextKey();
   if (!key || lookingNext === key) return;
   lookingNext = key;
@@ -1938,9 +1957,9 @@ async function continueNext() {
   if (!rememberedNext()) homeStatus.textContent = '다음 단락을 찾고 있습니다…';
   const next = await findNext();
   if (next.finished) { openEntry(`${next.book} 묵상을 끝까지 마쳤습니다. 다음에 묵상할 책을 골라 주세요.`); return; }
-  if (!next.ref) {        // 단락의 끝을 정하지 못했다: 어디서 이어지는지 알려 주고 끝 절을 적게 한다
-    openEntry(`${next.from}부터 이어집니다. 끝 절까지 적어 주세요.`);
-    document.getElementById('ref').value = next.from + '-';
+  if (!next.ref) {        // 단락의 끝을 정하지 못했다(서버가 깨어나는 중이거나 연결이 잠깐 끊김): 본문 고르기로 보내지 않고 달력에서 다시 누르게 한다
+    renderHome('다음 단락을 찾지 못했습니다. 잠시 후 오늘을 다시 눌러 주세요.');
+    show('home');
     return;
   }
   await beginMeditation(next.ref, 'continue');
@@ -1953,8 +1972,12 @@ async function startToday() {
   if (refreshToday()) return;     // 날이 바뀌었다: 새 날의 달력을 먼저 보인다. 새 '오늘'을 누르면 시작한다
   starting = true;
   try {
+    homeStatus.textContent = '일기장을 펼치는 중입니다…';
+    // 앱을 막 열었으면 설정과 로그인 정보가 돌아올 때까지 기다린다. 그 전에는 누구인지 몰라
+    // 일기장을 맞추지 못하고, 서버가 끝 절 제안을 거절한다 (서버가 깨어나는 동안 10초 넘게 걸리기도 한다)
+    await configReady;
+    if (appConfig.login && !account) { renderHome(); starting = false; return; }   // 로그인 쪽은 enterDiary가 연다
     if (account) {             // 시작하기 전에 서버와 한 번 더 맞춘다: 다른 기기에서 한 묵상과 멈춘 자리를 먼저 따른다
-      homeStatus.textContent = '일기장을 펼치는 중입니다…';
       try { if (diaryLoading) await diaryLoading; else await syncDiary(); }
       catch (e) {
         if (e.code === 'not_invited' || e.code === 'full') { starting = false; await turnAway(e.message); return; }
