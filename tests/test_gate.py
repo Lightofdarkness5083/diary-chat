@@ -73,6 +73,14 @@ assert client.post("/api/join", headers=ME).json()["new"] is False
 r = client.post("/api/join", headers={"Authorization": "Bearer dev:third"})
 assert r.status_code == 403 and r.json()["code"] == "full" and "third@dev" not in store.members, r.text
 
+# 7-1. 오픈채팅 주소(OPEN_CHAT_URL)는 명단에 든 사람의 join 응답에만 실린다. 설정이 없거나 자리가 찬 사람에게는 없다
+os.environ["OPEN_CHAT_URL"] = "https://open.kakao.com/o/test"
+assert client.post("/api/join", headers=ME).json()["open_chat"] == "https://open.kakao.com/o/test"
+assert "open_chat" not in client.post("/api/join", headers={"Authorization": "Bearer dev:third"}).json()
+assert "open_chat" not in client.get("/api/config").json()
+del os.environ["OPEN_CHAT_URL"]
+assert "open_chat" not in client.post("/api/join", headers=ME).json()
+
 # 8. 관리자가 막은 사람(disabled: true)은 참여하기로 되살아나지 않는다
 store.members["you@dev"]["disabled"] = True; gate.reset()
 assert client.get("/api/diary/records", headers=STRANGER).status_code == 403

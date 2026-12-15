@@ -84,8 +84,21 @@ def check(path, authorization):
     return None
 
 
+def open_chat():
+    """참여자끼리 이야기하는 카카오톡 오픈채팅 주소 (Render 환경변수 OPEN_CHAT_URL).
+    저장소가 공개라 코드에 적지 않고, 명단에 든 사람에게만 join 응답으로 알려 준다."""
+    return os.environ.get("OPEN_CHAT_URL", "").strip()
+
+
 def join(authorization):
     """처음 로그인한 사람을 참여자 명단에 넣는다. (상태 번호, 응답 본문)."""
+    status, body = _join(authorization)
+    if status == 200 and open_chat():
+        body["open_chat"] = open_chat()
+    return status, body
+
+
+def _join(authorization):
     store = access.store()
     if store is None:
         return 200, {"joined": True, "new": False}
