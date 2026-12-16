@@ -890,6 +890,11 @@ async function signOut() {
   store.only('records', records);
   draft = planned = null;
   for (const key of ['progress', 'draft', 'planned', 'stateAt', 'dev-user']) store.only(key, null);
+  try {     // 옮기기 전에 남겨 둔 사본(dwj.backup-날짜)은 날짜와 관계없이 모두 치운다
+    const copies = [];
+    for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i); if (key && key.startsWith('dwj.backup-')) copies.push(key); }
+    for (const key of copies) localStorage.removeItem(key);
+  } catch (e) {}
   reviewPages = []; reviewAt = 0; store.only('reviewPages', []);
   reviewConversation = null; store.only('reviewConversation', null);
   account = null;
@@ -984,7 +989,7 @@ async function pushState() {
   try { await send_('PUT', '/api/diary/state', { state }); } catch (e) {}      // 실패해도 묵상을 막지 않는다. 다음에 다시 적는다
 }
 
-/* 이 기기에만 있는 묵상을 일기장으로 옮긴다. 옮기기 전에 그대로 한 벌을 따로 남겨 두고, 그 사본은 지우지 않는다 */
+/* 이 기기에만 있는 묵상을 일기장으로 옮긴다. 옮기기 전에 그대로 한 벌을 따로 남겨 두고, 그 사본은 로그아웃할 때 지운다 */
 async function moveToDiary(status) {
   const waiting = unsaved();
   store.only('backup-' + todayKey, waiting.map(r => ({ ...r })));
@@ -2424,7 +2429,7 @@ function moveBox() {
       if (again) again.textContent = `${moved}개를 옮겼고, ${failed.length}개는 옮기지 못했습니다. ${failed[0]}`;
     }
   };
-  box.append(status, list, go, el('p', 'hint', '옮기기 전의 모습을 이 기기에 한 벌 따로 남겨 둡니다.'));
+  box.append(status, list, go, el('p', 'hint', '옮기기 전의 모습은 로그아웃할 때까지 이 기기에 남겨 둡니다.'));
   return box;
 }
 
@@ -3139,6 +3144,8 @@ function renderCoverAccount() {
                      '이 기기에서는 묵상 기록, 이어서 할 자리, 하다가 멈춘 묵상이 보이지 않아요. (일기장에 적어 두었다가 로그인하면 돌아와요)',
                      '돌아보기에서 물어본 쪽은 지워져요. 돌아오지 않아요.',
                      '다시 펼치면 Google 로그인부터 해요.']) list.append(el('li', '', t));
+    const left = unsaved().length;
+    if (left) list.append(el('li', '', `일기장에 옮기지 않은 묵상 ${left}개는 이 기기에 남아요. 함께 쓰는 기기라면 먼저 옮겨 주세요.`));
     ask_.append(list);
     const row = el('div', 'buttons');
     const yes = el('button', '', '로그아웃'); yes.type = 'button'; yes.onclick = signOut;
