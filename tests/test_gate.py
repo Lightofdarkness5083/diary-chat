@@ -188,4 +188,78 @@ except AssertionError:
 except Exception as refused:
     assert type(refused).__name__ == "Conflict", refused
 fs._doc = real_doc
+
+# ---- 확인할 수 없으면 닫는다 ----
+from diary.store import MemoryStore  # noqa: E402
+CLOSED = {"error": "지금은 일기장을 열 수 없습니다. 잠시 후 다시 시도해 주세요.", "code": "unavailable"}
+
+
+def setting(key=None, render=False, dev=False):
+    for name, value in (("FIREBASE_SERVICE_ACCOUNT", key), ("RENDER", "true" if render else None),
+                        ("DIARY_DEV_LOGIN", "1" if dev else None)):
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+    access.reset(); gate.reset()
+
+
+def shut_everywhere():
+    for r in (client.post("/api/chat", json=ASK, headers=ME), client.post("/api/chat", json=ASK),
+              client.get("/api/diary/records", headers=ME), client.get("/api/conversations", headers=ME),
+              client.post("/api/meditation/start", json={"ref": "요한복음 1:1-5"}, headers=ME),
+              client.post("/api/join", headers=ME), client.post("/api/join")):
+        assert r.status_code == 503 and r.json() == CLOSED, (r.status_code, r.text)
+    assert client.get("/api/config").status_code == 200              # 화면과 본문 읽기는 열려 있다
+    assert client.get("/api/meditation/books").status_code == 200
+
+
+# 10. 열쇠가 있는데 읽지 못하면 닫는다 (시험용 로그인이 켜져 있어도). 화면은 까닭을 볼 수 있다
+setting(key="열쇠가 아님", dev=True)
+shut_everywhere()
+assert access.mode() == "off" and client.get("/api/config").json()["why"].startswith("열쇠를 읽지 못함")
+setting(key="열쇠가 아님", render=True)
+shut_everywhere()
+
+# 11. Render 서버인데 열쇠가 없으면 닫는다
+setting(render=True)
+shut_everywhere()
+
+# 12. Render 서버에 열쇠 없이 시험용 로그인(DIARY_DEV_LOGIN=1)만 켜져 있어도 닫는다
+setting(render=True, dev=True)
+assert access.mode() == "dev"
+shut_everywhere()
+
+# 13. 내 컴퓨터에서 열쇠 없이 시험하면 지금처럼 된다
+setting(dev=True)                                   # 시험용 로그인: 로그인과 참여하기가 그대로 된다
+assert client.post("/api/chat", json=ASK).json()["code"] == "sign_in"
+assert client.post("/api/join", headers=ME).json() == {"joined": True, "new": True}
+assert client.get("/api/diary/records", headers=ME).status_code == 200
+setting()                                           # 일기장이 꺼져 있음: 문을 열어 둔다
+assert client.post("/api/join").json() == {"joined": True, "new": False}
+assert client.post("/api/chat", json=ASK).status_code == 200
+
+
+# 14. 열쇠가 정상이면 지금처럼 지킨다 (Render 서버에서도). Firebase는 흉내만 낸다
+def firebase_like():
+    setting(key="정상 열쇠", render=True)
+    def verify(token):
+        if not token.startswith("dev:"):
+            raise access.NotSignedIn()
+        return token[4:], token[4:] + "@dev", token[4:]
+    fake = MemoryStore()
+    fake.members = {"me@dev": {"name": "me"}}
+    access._state.update(ready=True, store=fake, verify=verify, mode="firebase")
+    return fake
+
+
+fake = firebase_like()
+assert client.post("/api/chat", json=ASK).json()["code"] == "sign_in"
+assert client.post("/api/chat", json=ASK, headers=ME).status_code == 200
+assert client.get("/api/diary/records", headers=ME).status_code == 200
+assert client.get("/api/diary/records", headers=STRANGER).json()["code"] == "not_invited"
+assert client.post("/api/join", headers=ME).json() == {"joined": True, "new": False}
+assert fake.usage[("me", gate.today())] == 1
+
+setting(dev=True)                                   # 원래대로
 print("모든 검사 통과")

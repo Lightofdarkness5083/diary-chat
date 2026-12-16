@@ -8,7 +8,9 @@
   하루 천장   환경변수 AI_DAILY_LIMIT (기본 100). 보통의 쓰임으로는 닿지 않는다. 화면의 오류로 같은 요청이
               되풀이되는 사고를 막는 안전망이다. 날짜는 한국 시각으로 센다.
 
-일기장이 꺼져 있으면(내 컴퓨터에서 열쇠 없이 시험할 때) 문을 열어 둔다.
+확인할 수 없으면 닫는다: 열쇠(FIREBASE_SERVICE_ACCOUNT)가 있는데 읽지 못했거나, Render 서버(환경변수 RENDER)인데
+일기장이 Firebase로 켜지지 않았으면(시험용 로그인 DIARY_DEV_LOGIN=1만 켜진 경우도) 지키는 길과 /api/join을 503으로 막는다.
+내 컴퓨터에서 열쇠 없이 시험할 때만 문을 열어 둔다.
 """
 import datetime
 import os
@@ -60,6 +62,16 @@ def _invited(store, email):
     return allowed
 
 
+UNAVAILABLE = (503, {"error": "지금은 일기장을 열 수 없습니다. 잠시 후 다시 시도해 주세요.", "code": "unavailable"})
+
+
+def _closed():
+    """확인할 수 없어 닫아야 하면 True. 열쇠가 있거나 Render 서버인데 일기장이 Firebase로 켜지지 않은 때다."""
+    if access.mode() == "firebase":
+        return False
+    return bool(os.environ.get("FIREBASE_SERVICE_ACCOUNT", "").strip() or os.environ.get("RENDER"))
+
+
 def reset():
     """검사에서 명단을 바꾼 뒤 바로 반영되게 한다."""
     _seen.clear()
@@ -69,6 +81,8 @@ def check(path, authorization):
     """들어가도 되면 None, 안 되면 (상태 번호, 응답 본문)."""
     if not path.startswith(GUARDED):
         return None
+    if _closed():
+        return UNAVAILABLE
     store = access.store()
     if store is None:
         return None
@@ -86,6 +100,8 @@ def check(path, authorization):
 
 def join(authorization):
     """처음 로그인한 사람을 참여자 명단에 넣는다. (상태 번호, 응답 본문)."""
+    if _closed():
+        return UNAVAILABLE
     store = access.store()
     if store is None:
         return 200, {"joined": True, "new": False}
