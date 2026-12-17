@@ -3109,7 +3109,7 @@ document.getElementById('open-book').onclick = async () => {
   await configReady;
   await enterDiary();      // 일기장이 연결되어 있으면 로그인부터, 그다음 안내(처음 한 번), 그리고 달력
 };
-document.getElementById('sign-in').onclick = signIn;
+document.getElementById('sign-in').onclick = () => signIn();      // 단추를 누른 일(event)이 안내 칸 이름으로 들어가지 않게
 /* 묵상을 마치고 저장하면 책을 덮는다. 다시 누르면 달력이 펼쳐진다 */
 const backBook = document.getElementById('back-book');
 let backTimer = null;
